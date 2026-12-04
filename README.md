@@ -46,8 +46,8 @@ flowchart LR
         FB["Feedback Rules"]
     end
 
-    subgraph M5["Module 5: Dashboard"]
-        UI["Streamlit 4-Page App\n& Plotly Analytics"]
+    subgraph M5["Module 5: Dashboard & Coaching"]
+        UI["Streamlit 2-Section App\n(Exercise Analysis + Fitness Plan)"]
     end
 
     V -->|"(frame_idx, t, bgr_image)"| MP
@@ -103,8 +103,8 @@ stateDiagram-v2
 
 ### Step 1: Clone and Create Virtual Environment
 ```bash
-git clone <repository-url>
-cd CNN
+git clone https://github.com/Louua/Smart-Gym-Assistant.git
+cd Smart-Gym-Assistant
 python -m venv .venv
 
 # On Windows:
@@ -125,16 +125,20 @@ streamlit run app/Home.py
 ```
 Open your browser at `http://localhost:8501`.
 
+The app is organized into **two main sections**:
+1. **Exercise Analysis (`app/pages/1_Exercise_Analysis.py`):** Upload an exercise image (`.png`, `.jpg`) or workout video (`.mp4`, `.avi`, `.mov`), or use a sample/webcam feed for pose detection, biomechanical explanations, coaching solutions, and Plotly analytics.
+2. **Personalized Fitness Recommendations (`app/pages/2_Fitness_Recommendations.py`):** Enter your weight, height, gender, fitness goal (*Improving Fitness*, *Building Strength*, *Increasing Endurance*, *Staying Active*), experience level, and joint-friendly preferences to generate a safety-first weekly plan (exportable as Markdown or JSON).
+
 ---
 
 ## 5. Running on Kaggle
 
-The project is fully adapted to run headlessly in **Kaggle Notebooks**:
+The project is adapted to run headlessly in **Kaggle Notebooks** (including GPU/CPU instances and Python 3.12+ environments via a `uv` Python 3.11 venv):
 
 ### Option A: Import Ready-Made Kaggle Notebook
 1. Open [kaggle.com/code](https://www.kaggle.com/code) -> **New Notebook** -> **File** -> **Import Notebook**.
-2. Upload `kaggle_notebook.ipynb` (or `kaggle/smart_gym_kaggle.ipynb`).
-3. Click **Run All**. The notebook runs tests, analyzes video, embeds the annotated video in the notebook, and displays interactive Plotly charts!
+2. Upload `smartgymia.ipynb` (or `kaggle/smart_gym_kaggle.ipynb`).
+3. Turn **Internet: On** in Notebook Settings and run the cells to clone the repo, set up Python 3.11 (`mediapipe==0.10.14`, `protobuf>=4.25.3,<5`), run batch video analysis, convert outputs to H.264, and optionally launch the Streamlit UI via Cloudflare Tunnel.
 
 ### Option B: Headless Batch Processing CLI
 ```bash
@@ -147,13 +151,19 @@ python run_kaggle.py \
 ```
 
 ### Option C: Launch Streamlit Web UI on Kaggle via Cloudflare Tunnel
-In a Kaggle notebook cell:
+In a Kaggle notebook cell (with `MPLBACKEND=Agg` set for headless environments):
 ```python
-import subprocess, time, os
+import os, subprocess, time
+
+env = os.environ.copy()
+env["MPLBACKEND"] = "Agg"
 
 # 1. Start Streamlit headless in background
-subprocess.Popen(["streamlit", "run", "app/Home.py", "--server.port=8501", "--server.headless=true"])
-time.sleep(3)
+subprocess.Popen(
+    ["/kaggle/working/py311/bin/streamlit", "run", "app/Home.py", "--server.port=8501", "--server.headless=true"],
+    env=env,
+)
+time.sleep(4)
 
 # 2. Open public Cloudflare tunnel
 if not os.path.exists("cloudflared"):
@@ -167,14 +177,14 @@ if not os.path.exists("cloudflared"):
 
 ## 6. Running Tests
 
-Unit tests cover vector trigonometry, coordinate EMA smoothing, occlusion carry-forward, squat FSM, curl FSM, and feedback translation:
+Unit tests cover vector trigonometry, coordinate EMA smoothing, occlusion carry-forward, squat FSM, curl FSM, feedback translation, single-image analysis, and personalized fitness recommendations:
 ```bash
 pytest -q
 ```
 
 ---
 
-## 6. How to Add a New Exercise
+## 7. How to Add a New Exercise
 
 The architecture is designed for seamless extensibility. Adding a new exercise requires writing **one new class** without modifying existing modules:
 
@@ -206,7 +216,7 @@ The architecture is designed for seamless extensibility. Adding a new exercise r
 
 ---
 
-## 7. Benchmark Evaluation Framework
+## 8. Benchmark Evaluation Framework
 
 To evaluate accuracy against annotated test footage:
 ```bash
@@ -223,7 +233,7 @@ This generates:
 
 ---
 
-## 8. Tech Stack
+## 9. Tech Stack
 
 - **Computer Vision:** OpenCV (`opencv-python`), MediaPipe Pose (`mediapipe==0.10.14`)
 - **Signal Processing & Maths:** NumPy, SciPy (`scipy.signal`)

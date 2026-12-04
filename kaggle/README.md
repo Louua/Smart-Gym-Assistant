@@ -6,47 +6,47 @@ This directory contains resources to execute the **Smart Gym Assistant** inside 
 
 ## 1. Quick Start on Kaggle (3 Steps)
 
-### Step 1: Upload or Clone the Project to Kaggle
-In a new Kaggle Notebook:
+### Step 1: Clone the Project to Kaggle
+In a new Kaggle Notebook (with **Internet: On**):
 ```python
-!git clone https://github.com/<your-username>/smart-gym-assistant.git
-%cd smart-gym-assistant
+%cd /kaggle/working
+!git clone https://github.com/Louua/Smart-Gym-Assistant.git
+%cd /kaggle/working/Smart-Gym-Assistant
 ```
-*Or upload the project zip as a Kaggle Dataset and attach it to your notebook.*
+*Or upload `smart_gym_assistant_kaggle.zip` as a Kaggle Dataset and attach it to your notebook.*
 
-### Step 2: Install Dependencies
-```python
-!pip install -q mediapipe==0.10.14 "numpy<2.0.0" opencv-python-headless plotly pyyaml scipy
+### Step 2: Set Up Python 3.11 & Install Dependencies
+Kaggle's default Python is 3.12+, whereas `mediapipe==0.10.14` requires Python 3.11 and `protobuf<5`:
+```bash
+!pip install -q uv
+!uv venv --clear /kaggle/working/py311 --python 3.11
+!uv pip install --python /kaggle/working/py311/bin/python -q \
+  mediapipe==0.10.14 "protobuf>=4.25.3,<5" "numpy<2.0.0" \
+  opencv-python-headless plotly pyyaml scipy pandas pytest "streamlit>=1.30.0"
 ```
-> **Tip for Kaggle:** We use `opencv-python-headless` instead of `opencv-python` to prevent any missing X11/libGL GUI server errors on headless Linux.
+> **Tip for Kaggle:** We use `opencv-python-headless` to prevent X11/libGL GUI errors and set `MPLBACKEND=Agg` when running scripts so `matplotlib` doesn't fail inside subprocesses.
 
-### Step 3: Run the Analysis Pipeline
-```python
-from run_kaggle import process_video_headless
+### Step 3: Run the Analysis Pipeline & Convert to H.264
+```bash
+!MPLBACKEND=Agg /kaggle/working/py311/bin/python run_kaggle.py \
+  --video data/videos/squat_sample.mp4 \
+  --exercise Squats \
+  --out_video /kaggle/working/squat_annotated.mp4 \
+  --out_json /kaggle/working/session.json \
+  --out_csv /kaggle/working/reps.csv
 
-results = process_video_headless(
-    video_path="data/videos/squat_sample.mp4",
-    exercise_name="Squats",
-    output_video_path="/kaggle/working/annotated_squat.mp4",
-    output_json_path="/kaggle/working/session.json",
-    output_csv_path="/kaggle/working/reps.csv"
-)
+# Re-encode to H.264 so the browser <video> player can display it
+!ffmpeg -y -loglevel error -i /kaggle/working/squat_annotated.mp4 -vcodec libx264 -pix_fmt yuv420p /kaggle/working/squat_annotated_h264.mp4
 ```
 
 ---
 
-## 2. Using the Ready-to-Run Kaggle Notebook (`smart_gym_kaggle.ipynb`)
+## 2. Using the Ready-to-Run Kaggle Notebook (`smartgymia.ipynb`)
 
 1. Go to [kaggle.com/code](https://www.kaggle.com/code).
 2. Click **New Notebook** -> **File** -> **Import Notebook**.
-3. Upload `kaggle/smart_gym_kaggle.ipynb` (or `kaggle_notebook.ipynb` from repository root).
-4. Click **Run All**.
-5. The notebook will:
-   - Run the unit test suite (`pytest -q`)
-   - Process the sample workout video with MediaPipe Pose & the Biomechanical FSM
-   - Embed and play the annotated video with the live skeletal HUD directly inside the notebook
-   - Render interactive Plotly angle curves & quality radar charts
-   - Output `session.json` and `reps.csv` to `/kaggle/working/` for download
+3. Upload `smartgymia.ipynb` (or `kaggle/smart_gym_kaggle.ipynb`).
+4. Turn **Internet: On** in Notebook Settings and run the cells.
 
 ---
 
@@ -56,11 +56,19 @@ To access the full multi-page Streamlit web application from your browser while 
 
 In a notebook cell:
 ```python
-import subprocess, time, os
+import os, subprocess, time
+
+!pkill -f streamlit || true
+
+env = os.environ.copy()
+env["MPLBACKEND"] = "Agg"
 
 # 1. Start Streamlit in the background
-st_proc = subprocess.Popen(["streamlit", "run", "app/Home.py", "--server.port=8501", "--server.headless=true"])
-time.sleep(3)
+st_proc = subprocess.Popen(
+    ["/kaggle/working/py311/bin/streamlit", "run", "app/Home.py", "--server.port=8501", "--server.headless=true"],
+    env=env,
+)
+time.sleep(4)
 
 # 2. Download and launch Cloudflare Tunnel
 if not os.path.exists("cloudflared"):
