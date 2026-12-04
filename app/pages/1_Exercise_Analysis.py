@@ -221,8 +221,8 @@ else:
                     delta_color="inverse",
                 )
                 state_kpi.info(f"**FSM State:** `{frame_res.state}`")
-                if frame_res.feedback:
-                    feedback_box.warning("\n".join(f"• {msg}" for msg in frame_res.feedback))
+                if frame_res.active_feedback:
+                    feedback_box.warning("\n".join(f"• {msg}" for msg in frame_res.active_feedback))
                 else:
                     feedback_box.success("Form looks clean!")
 
