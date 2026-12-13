@@ -16,13 +16,13 @@ In a new Kaggle Notebook (with **Internet: On**):
 *Or upload `smart_gym_assistant_kaggle.zip` as a Kaggle Dataset and attach it to your notebook.*
 
 ### Step 2: Set Up Python 3.11 & Install Dependencies
-Kaggle's default Python is 3.12+, whereas `mediapipe==0.10.14` requires Python 3.11 and `protobuf<5`:
+Kaggle's default Python may be newer than MediaPipe supports (`mediapipe==0.10.21` needs Python 3.9–3.12 and `protobuf<5`), so we create a Python 3.11 venv:
 ```bash
 !pip install -q uv
 !uv venv --clear /kaggle/working/py311 --python 3.11
 !uv pip install --python /kaggle/working/py311/bin/python -q \
-  mediapipe==0.10.14 "protobuf>=4.25.3,<5" "numpy<2.0.0" \
-  opencv-python-headless plotly pyyaml scipy pandas pytest "streamlit>=1.30.0"
+  mediapipe==0.10.21 "protobuf>=4.25.3,<5" "numpy<2.0.0" \
+  opencv-python-headless plotly pyyaml scipy pandas pytest "streamlit>=1.60.0"
 ```
 > **Tip for Kaggle:** We use `opencv-python-headless` to prevent X11/libGL GUI errors and set `MPLBACKEND=Agg` when running scripts so `matplotlib` doesn't fail inside subprocesses.
 

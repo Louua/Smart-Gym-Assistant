@@ -49,7 +49,7 @@ with col1:
         - **Analytics & Export:** Interactive Plotly trajectories, quality radar charts, and CSV/JSON export.
         """
     )
-    if st.button("Open Exercise Analysis →", type="primary", use_container_width=True):
+    if st.button("Open Exercise Analysis →", type="primary", width="stretch"):
         st.switch_page("pages/1_Exercise_Analysis.py")
 
 with col2:
@@ -64,7 +64,7 @@ with col2:
         - **Health-Focused:** Prioritizes sustainable movement and overall wellbeing—never weight or appearance targets.
         """
     )
-    if st.button("Open Fitness Recommendations →", type="primary", use_container_width=True):
+    if st.button("Open Fitness Recommendations →", type="primary", width="stretch"):
         st.switch_page("pages/2_Fitness_Recommendations.py")
 
 st.divider()

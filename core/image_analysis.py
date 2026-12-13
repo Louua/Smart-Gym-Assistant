@@ -14,6 +14,9 @@ import numpy as np
 from core.pose_estimator import PoseEstimator
 from core.geometry import angle_between, denormalize_point, trunk_inclination, select_side
 
+# Joints below this MediaPipe visibility are treated as not measurable (e.g. out of frame).
+MIN_JOINT_VISIBILITY = 0.5
+
 
 @dataclass
 class ImageAnalysisResult:
@@ -59,8 +62,17 @@ def analyze_exercise_image(
         side = select_side(pose_frame, side_override=side_override)
         kps = pose_frame.keypoints
 
-        def pt(joint: str) -> tuple[float, float]:
-            return denormalize_point(kps[f"{side}_{joint}"], w, h)
+        def pt(joint: str) -> tuple[float, float] | None:
+            """Pixel coordinates of a joint, or None if missing / not confidently visible."""
+            kp = kps.get(f"{side}_{joint}")
+            if kp is None or kp.visibility < MIN_JOINT_VISIBILITY:
+                return None
+            return denormalize_point(kp, w, h)
+
+        def safe_angle(fn, *points) -> float:
+            if any(p is None for p in points):
+                return math.nan
+            return fn(*points)
 
         shoulder = pt("shoulder")
         elbow = pt("elbow")
@@ -69,74 +81,102 @@ def analyze_exercise_image(
         knee = pt("knee")
         ankle = pt("ankle")
 
-        knee_angle = angle_between(hip, knee, ankle)
-        hip_angle = angle_between(shoulder, hip, knee)
-        elbow_angle = angle_between(shoulder, elbow, wrist)
-        trunk_lean = trunk_inclination(shoulder, hip)
-
-        angles = {
-            "knee_angle": round(knee_angle, 1) if not math.isnan(knee_angle) else 0.0,
-            "hip_angle": round(hip_angle, 1) if not math.isnan(hip_angle) else 0.0,
-            "elbow_angle": round(elbow_angle, 1) if not math.isnan(elbow_angle) else 0.0,
-            "trunk_lean": round(trunk_lean, 1) if not math.isnan(trunk_lean) else 0.0,
+        raw_angles = {
+            "knee_angle": safe_angle(angle_between, hip, knee, ankle),
+            "hip_angle": safe_angle(angle_between, shoulder, hip, knee),
+            "elbow_angle": safe_angle(angle_between, shoulder, elbow, wrist),
+            "trunk_lean": safe_angle(trunk_inclination, shoulder, hip),
         }
+        # Only report angles that could actually be measured (no fake 0.0 values).
+        angles = {k: round(v, 1) for k, v in raw_angles.items() if not math.isnan(v)}
+        knee_a = angles.get("knee_angle")
+        hip_a = angles.get("hip_angle")
+        elbow_a = angles.get("elbow_angle")
+        trunk_a = angles.get("trunk_lean")
+
+        explanations: List[str] = []
+        solutions: List[str] = []
 
         # Determine exercise context
         if exercise_hint in ("Squats", "Bicep Curls"):
             detected_exercise = exercise_hint
         else:
-            if angles["knee_angle"] < 145.0:
+            if knee_a is not None and knee_a < 145.0:
                 detected_exercise = "Squats"
-            elif angles["elbow_angle"] < 135.0:
+            elif knee_a is None and hip_a is not None and hip_a < 130.0:
+                # Feet out of frame: a strongly flexed hip still indicates a squat.
+                detected_exercise = "Squats"
+            elif elbow_a is not None and elbow_a < 135.0:
                 detected_exercise = "Bicep Curls"
             else:
                 detected_exercise = "Standing / Neutral Posture"
 
-        explanations: List[str] = []
-        solutions: List[str] = []
-
-        if detected_exercise == "Squats":
-            if angles["knee_angle"] <= 100.0:
+        if detected_exercise == "Squats" and knee_a is None:
+            posture_summary = "Squat Detected — Legs Not Fully Visible"
+            explanations.append(
+                "The hip, knee and ankle on the tracked side are not all clearly visible, "
+                "so the knee angle (squat depth) cannot be measured."
+            )
+            if hip_a is not None:
+                explanations.append(f"Hip angle is {hip_a}°, which indicates a squatting posture.")
+            solutions.append("Step back so your whole body (head to feet) fits in the frame, ideally in a side view.")
+        elif detected_exercise == "Bicep Curls" and elbow_a is None:
+            posture_summary = "Arm Not Fully Visible"
+            explanations.append(
+                "The shoulder, elbow and wrist on the tracked side are not all clearly visible, "
+                "so the elbow angle cannot be measured."
+            )
+            solutions.append("Turn so the working arm faces the camera, or set 'Body Side' to the visible arm.")
+        elif detected_exercise == "Squats":
+            if knee_a <= 100.0:
                 posture_summary = "Bottom / Deep Squat Position Detected"
                 explanations.append(
-                    f"Knee angle is {angles['knee_angle']}° (<= 100°), indicating full squat depth."
+                    f"Knee angle is {knee_a}° (<= 100°), indicating full squat depth."
                 )
-            elif angles["knee_angle"] < 150.0:
+            elif knee_a < 150.0:
                 posture_summary = "Mid-Squat / Descending Position Detected"
                 explanations.append(
-                    f"Knee angle is {angles['knee_angle']}° — partial squat depth (target <= 100° for full depth)."
+                    f"Knee angle is {knee_a}° — partial squat depth (target <= 100° for full depth)."
                 )
                 solutions.append(
                     "Sit your hips back and down slightly further if your knees and ankles feel comfortable."
                 )
+            elif knee_a < 160.0:
+                posture_summary = "Near-Standing / Top of Squat Detected"
+                explanations.append(
+                    f"Knee angle is {knee_a}° — almost upright (full lockout is >= 160°)."
+                )
+                solutions.append("Finish each rep by fully extending your hips and knees at the top.")
             else:
                 posture_summary = "Standing / Top Squat Position Detected"
                 explanations.append(
-                    f"Knee angle is {angles['knee_angle']}° (>= 160°), indicating full upright extension."
+                    f"Knee angle is {knee_a}° (>= 160°), indicating full upright extension."
                 )
 
-            if angles["trunk_lean"] > 45.0:
+            if trunk_a is None:
+                pass
+            elif trunk_a > 45.0:
                 explanations.append(
-                    f"Forward trunk lean is {angles['trunk_lean']}° (> 45° threshold), placing extra load on the lower back."
+                    f"Forward trunk lean is {trunk_a}° (> 45° threshold), placing extra load on the lower back."
                 )
                 solutions.append(
                     "Keep your chest proud, brace your core, and try elevating your heels slightly or widening your stance."
                 )
             else:
                 explanations.append(
-                    f"Torso alignment looks balanced with {angles['trunk_lean']}° trunk lean (<= 45°)."
+                    f"Torso alignment looks balanced with {trunk_a}° trunk lean (<= 45°)."
                 )
 
         elif detected_exercise == "Bicep Curls":
-            if angles["elbow_angle"] <= 50.0:
+            if elbow_a <= 50.0:
                 posture_summary = "Peak Flexion (Top of Bicep Curl) Detected"
                 explanations.append(
-                    f"Elbow angle is {angles['elbow_angle']}° (<= 50°), showing full bicep contraction."
+                    f"Elbow angle is {elbow_a}° (<= 50°), showing full bicep contraction."
                 )
-            elif angles["elbow_angle"] < 140.0:
+            elif elbow_a < 150.0:
                 posture_summary = "Mid-Curl Position Detected"
                 explanations.append(
-                    f"Elbow angle is {angles['elbow_angle']}° — mid-range of the curl (peak target <= 50°, full extension >= 150°)."
+                    f"Elbow angle is {elbow_a}° — mid-range of the curl (peak target <= 50°, full extension >= 150°)."
                 )
                 solutions.append(
                     "Keep your upper arm pinned to your side and curl smoothly up toward your shoulder without swinging."
@@ -144,12 +184,12 @@ def analyze_exercise_image(
             else:
                 posture_summary = "Extended Arm (Start/Finish of Curl) Detected"
                 explanations.append(
-                    f"Elbow angle is {angles['elbow_angle']}° (>= 150°), indicating full controlled extension."
+                    f"Elbow angle is {elbow_a}° (>= 150°), indicating full controlled extension."
                 )
 
-            if angles["trunk_lean"] > 20.0:
+            if trunk_a is not None and trunk_a > 20.0:
                 explanations.append(
-                    f"Torso lean is {angles['trunk_lean']}° — you may be using momentum to lift the weight."
+                    f"Torso lean is {trunk_a}° — you may be using momentum to lift the weight."
                 )
                 solutions.append(
                     "Stand tall with ribs stacked over hips (or sit against a bench) and lower the weight slightly if needed."
@@ -157,8 +197,13 @@ def analyze_exercise_image(
 
         else:
             posture_summary = "Neutral Standing / General Exercise Posture"
+            measured = ", ".join(
+                f"{label} {angles[key]}°"
+                for key, label in (("knee_angle", "knee"), ("elbow_angle", "elbow"), ("trunk_lean", "trunk lean"))
+                if key in angles
+            )
             explanations.append(
-                f"Detected upright alignment: knee {angles['knee_angle']}°, elbow {angles['elbow_angle']}°, trunk lean {angles['trunk_lean']}°."
+                f"Detected upright alignment: {measured}." if measured else "Detected an upright posture."
             )
             solutions.append(
                 "Select 'Squats' or 'Bicep Curls' above—or upload a frame mid-movement—for exercise-specific biomechanical coaching."
@@ -172,9 +217,10 @@ def analyze_exercise_image(
         annotated = estimator.draw_skeleton(
             bgr_image.copy(),
             pose_frame,
+            active_side=side,
             angles=angles,
-            state_label=detected_exercise.upper(),
-            rep_count=0,
+            state=detected_exercise.upper(),
+            rep_count=None,  # a still image has no repetitions
         )
 
         return ImageAnalysisResult(

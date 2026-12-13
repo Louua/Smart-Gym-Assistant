@@ -74,3 +74,37 @@ def test_curl_image_analysis_computes_angles_and_feedback():
     assert "elbow_angle" in result.angles
     assert len(result.explanations) >= 1
     assert len(result.solutions) >= 1
+
+
+def test_image_analysis_with_real_skeleton_drawing():
+    """Regression: draw_skeleton must accept the arguments analyze_exercise_image passes.
+
+    Only pose inference is mocked; the real drawing code runs (it crashed with a TypeError before).
+    """
+    from core.pose_estimator import PoseEstimator
+
+    img = np.zeros((480, 640, 3), dtype=np.uint8)
+    with patch.object(PoseEstimator, "process_frame", return_value=_make_pose_frame(knee_bent=True)):
+        result = analyze_exercise_image(img, exercise_hint="Auto-Detect")
+
+    assert result.detected is True
+    assert result.annotated_bgr.shape == img.shape
+    assert not np.array_equal(result.annotated_bgr, img), "skeleton overlay should be drawn"
+
+
+def test_out_of_frame_legs_are_not_reported_as_zero():
+    """Low-visibility legs must be omitted, not turned into a fake 0 deg 'deep squat'."""
+    from core.pose_estimator import PoseEstimator
+
+    frame = _make_pose_frame()
+    for name in ("left_knee", "right_knee", "left_ankle", "right_ankle"):
+        kp = frame.keypoints[name]
+        frame.keypoints[name] = Keypoint(kp.x, kp.y, 0.05)
+
+    img = np.zeros((480, 640, 3), dtype=np.uint8)
+    with patch.object(PoseEstimator, "process_frame", return_value=frame):
+        result = analyze_exercise_image(img, exercise_hint="Squats")
+
+    assert "knee_angle" not in result.angles
+    assert "elbow_angle" in result.angles
+    assert "Legs Not Fully Visible" in result.posture_summary

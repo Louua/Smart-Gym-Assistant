@@ -6,6 +6,8 @@
 
 ---
 
+> 📘 **New here?** Read the interactive guide [docs/HOW_IT_WORKS.md](docs/HOW_IT_WORKS.md): models and why we chose them, every module and function, and step-by-step simulations you can re-run with `python -m scripts.simulate`.
+
 ## 1. Overview & Biomechanical Philosophy
 
 The **Smart Gym Assistant** is a camera-agnostic, edge-first Computer Vision system that transforms standard video footage (smartphones, recorded MP4/AVI/MOV files, or real-time webcams) into structured biomechanical feedback.
@@ -34,7 +36,7 @@ flowchart LR
     end
 
     subgraph M2["Module 2: Pose"]
-        MP["MediaPipe Pose (0.10.14)\n12 Core Landmarks"]
+        MP["MediaPipe Pose (0.10.21)\n12 Core Landmarks"]
     end
 
     subgraph M3["Module 3: Tracking"]
@@ -98,7 +100,7 @@ stateDiagram-v2
 ## 4. Installation & Quickstart
 
 ### Prerequisites
-- Python 3.10 or 3.11
+- Python 3.10, 3.11 or 3.12 (`mediapipe==0.10.21` has no wheels for Python 3.13+; the older `0.10.14` pin is no longer on PyPI)
 - Modern laptop or desktop CPU (no GPU required; runs at $\ge 20$ FPS on modern processors)
 
 ### Step 1: Clone and Create Virtual Environment
@@ -138,7 +140,7 @@ The project is adapted to run headlessly in **Kaggle Notebooks** (including GPU/
 ### Option A: Import Ready-Made Kaggle Notebook
 1. Open [kaggle.com/code](https://www.kaggle.com/code) -> **New Notebook** -> **File** -> **Import Notebook**.
 2. Upload `smartgymia.ipynb` (or `kaggle/smart_gym_kaggle.ipynb`).
-3. Turn **Internet: On** in Notebook Settings and run the cells to clone the repo, set up Python 3.11 (`mediapipe==0.10.14`, `protobuf>=4.25.3,<5`), run batch video analysis, convert outputs to H.264, and optionally launch the Streamlit UI via Cloudflare Tunnel.
+3. Turn **Internet: On** in Notebook Settings and run the cells to clone the repo, set up Python 3.11 (`mediapipe==0.10.21`, `protobuf>=4.25.3,<5`), run batch video analysis, convert outputs to H.264, and optionally launch the Streamlit UI via Cloudflare Tunnel.
 
 ### Option B: Headless Batch Processing CLI
 ```bash
@@ -220,7 +222,8 @@ The architecture is designed for seamless extensibility. Adding a new exercise r
 
 To evaluate accuracy against annotated test footage:
 ```bash
-# Generate synthetic demo test video (if no raw video at hand)
+# Generate synthetic demo test video (UI smoke test only — MediaPipe does not detect the
+# stick figure as a person, so these always report 0 reps; use real recordings for accuracy)
 python -m scripts.generate_demo_video --exercise squat --out data/videos/demo_squat.mp4
 python -m scripts.generate_demo_video --exercise curl --out data/videos/demo_curl.mp4
 
@@ -235,7 +238,7 @@ This generates:
 
 ## 9. Tech Stack
 
-- **Computer Vision:** OpenCV (`opencv-python`), MediaPipe Pose (`mediapipe==0.10.14`)
+- **Computer Vision:** OpenCV (`opencv-python`), MediaPipe Pose (`mediapipe==0.10.21`)
 - **Signal Processing & Maths:** NumPy, SciPy (`scipy.signal`)
 - **Web UI:** Streamlit (`app/Home.py`)
 - **Visual Analytics:** Plotly Graph Objects

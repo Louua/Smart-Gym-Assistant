@@ -59,7 +59,7 @@ with st.form("recommendation_form"):
         back_friendly = st.checkbox("Lower-back-friendly adaptations")
         shoulder_friendly = st.checkbox("Shoulder-friendly adaptations")
 
-    submitted = st.form_submit_button("✨ Generate Personalized Plan", type="primary", use_container_width=True)
+    submitted = st.form_submit_button("✨ Generate Personalized Plan", type="primary", width="stretch")
 
 if submitted:
     notes = []
@@ -125,7 +125,7 @@ if plan is not None:
             data=plan.to_markdown().encode("utf-8"),
             file_name="fitness_recommendation_plan.md",
             mime="text/markdown",
-            use_container_width=True,
+            width="stretch",
         )
     with c_dl2:
         st.download_button(
@@ -133,8 +133,8 @@ if plan is not None:
             data=plan.to_json(indent=2).encode("utf-8"),
             file_name="fitness_recommendation_plan.json",
             mime="application/json",
-            use_container_width=True,
+            width="stretch",
         )
     with c_nav:
-        if st.button("🔬 Check Form in Exercise Analysis", use_container_width=True):
+        if st.button("🔬 Check Form in Exercise Analysis", width="stretch"):
             st.switch_page("pages/1_Exercise_Analysis.py")

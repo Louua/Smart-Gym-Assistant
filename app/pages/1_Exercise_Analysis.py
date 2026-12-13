@@ -102,10 +102,10 @@ if input_mode == "Upload Image (PNG/JPG)":
             col_orig, col_ann = st.columns(2, gap="medium")
             with col_orig:
                 st.markdown("#### Original Image")
-                st.image(cv2.cvtColor(bgr_img, cv2.COLOR_BGR2RGB), use_container_width=True)
+                st.image(cv2.cvtColor(bgr_img, cv2.COLOR_BGR2RGB), width="stretch")
             with col_ann:
                 st.markdown("#### Skeletal & Angle Overlay")
-                st.image(cv2.cvtColor(result.annotated_bgr, cv2.COLOR_BGR2RGB), use_container_width=True)
+                st.image(cv2.cvtColor(result.annotated_bgr, cv2.COLOR_BGR2RGB), width="stretch")
 
             st.divider()
             st.subheader("Analysis & Coaching Feedback")
@@ -113,9 +113,13 @@ if input_mode == "Upload Image (PNG/JPG)":
             if result.detected:
                 m1, m2, m3, m4 = st.columns(4)
                 m1.metric("Detected Exercise", result.detected_exercise)
-                m2.metric("Knee Angle", f"{result.angles.get('knee_angle', 0.0)}°")
-                m3.metric("Elbow Angle", f"{result.angles.get('elbow_angle', 0.0)}°")
-                m4.metric("Trunk Lean", f"{result.angles.get('trunk_lean', 0.0)}°")
+                def _fmt_angle(key: str) -> str:
+                    val = result.angles.get(key)
+                    return f"{val}°" if val is not None else "—"
+
+                m2.metric("Knee Angle", _fmt_angle("knee_angle"))
+                m3.metric("Elbow Angle", _fmt_angle("elbow_angle"))
+                m4.metric("Trunk Lean", _fmt_angle("trunk_lean"))
 
                 st.info(f"**Posture Summary ({result.side_used} side):** {result.posture_summary}")
             else:
@@ -136,6 +140,7 @@ if input_mode == "Upload Image (PNG/JPG)":
 # =====================================================================
 else:
     video_path = None
+    uploaded_tmp_path = None
     is_webcam = False
     cam_index = 0
 
@@ -145,15 +150,22 @@ else:
             type=["mp4", "avi", "mov", "mkv"],
         )
         if uploaded_vid is not None:
-            tfile = tempfile.NamedTemporaryFile(delete=False, suffix=".mp4")
-            tfile.write(uploaded_vid.read())
+            suffix = Path(uploaded_vid.name).suffix.lower() or ".mp4"
+            with tempfile.NamedTemporaryFile(delete=False, suffix=suffix) as tfile:
+                tfile.write(uploaded_vid.read())
             video_path = tfile.name
+            uploaded_tmp_path = video_path
             st.success(f"Loaded video: {uploaded_vid.name}")
 
     elif input_mode == "Sample Video":
         sample_dir = Path("data/videos")
         sample_dir.mkdir(parents=True, exist_ok=True)
         available = sorted(list(sample_dir.glob("*.mp4")) + list(sample_dir.glob("*.avi")))
+        st.caption(
+            "Tip: put your own recordings (`.mp4` / `.avi`) in `data/videos/` to list them here. "
+            "The generated stick-figure demos only exercise the UI: MediaPipe does not detect "
+            "a stick figure as a person, so they always report 0 reps."
+        )
         if not available:
             st.warning("No sample videos found in `data/videos/`.")
             if st.button("Generate Synthetic Demo Videos"):
@@ -212,7 +224,7 @@ else:
         try:
             for annotated_bgr, frame_res in pipeline.run():
                 rgb = cv2.cvtColor(annotated_bgr, cv2.COLOR_BGR2RGB)
-                video_placeholder.image(rgb, channels="RGB", use_container_width=True)
+                video_placeholder.image(rgb, channels="RGB", width="stretch")
 
                 rep_kpi.metric(
                     "Valid Repetitions",
@@ -230,12 +242,20 @@ else:
                     progress_bar.progress(min(1.0, (frame_res.frame_idx + 1) / total_frames))
         finally:
             source.release()
+            if uploaded_tmp_path is not None:
+                Path(uploaded_tmp_path).unlink(missing_ok=True)
             session_result = pipeline.compute_session_result()
             st.session_state["session_result"] = session_result
             st.session_state["runtime_config"] = cfg
 
     # --- Post-Session Analytics & Explanations ---
     session_result = st.session_state.get("session_result")
+    if session_result is not None and session_result.exercise != exercise_choice:
+        st.info(
+            f"Showing nothing for **{exercise_choice}** yet — the last analysis was for "
+            f"**{session_result.exercise}**. Run an analysis to see new results."
+        )
+        session_result = None
     if session_result is not None:
         st.divider()
         st.subheader("📈 Session Analytics, Explanations & Export")
@@ -253,9 +273,9 @@ else:
 
         c_gauge, c_radar = st.columns(2)
         with c_gauge:
-            st.plotly_chart(create_gauge_chart(overall_score, "Overall Form Quality"), use_container_width=True)
+            st.plotly_chart(create_gauge_chart(overall_score, "Overall Form Quality"), width="stretch")
         with c_radar:
-            st.plotly_chart(create_radar_score_chart(summary), use_container_width=True)
+            st.plotly_chart(create_radar_score_chart(summary), width="stretch")
 
         thresholds = cfg.get("squat" if "squat" in session_result.exercise.lower() else "bicep_curl", {})
         fig_traj = create_angle_trajectory_chart(
@@ -264,7 +284,7 @@ else:
             exercise_name=session_result.exercise,
             thresholds=thresholds,
         )
-        st.plotly_chart(fig_traj, use_container_width=True)
+        st.plotly_chart(fig_traj, width="stretch")
 
         if reps:
             rep_rows = [
@@ -280,7 +300,7 @@ else:
                 for r in reps
             ]
             df_reps = pd.DataFrame(rep_rows)
-            st.dataframe(df_reps, use_container_width=True)
+            st.dataframe(df_reps, width="stretch")
 
             dl1, dl2 = st.columns(2)
             with dl1:

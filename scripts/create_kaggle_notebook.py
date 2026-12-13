@@ -39,7 +39,7 @@ def generate_notebook():
             "outputs": [],
             "source": [
                 "# Install required pinned packages\n",
-                "!pip install -q mediapipe==0.10.14 \"numpy<2.0.0\" opencv-python-headless plotly pyyaml scipy"
+                "!pip install -q mediapipe==0.10.21 \"numpy<2.0.0\" opencv-python-headless plotly pyyaml scipy"
             ]
         },
         {

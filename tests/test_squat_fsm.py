@@ -111,3 +111,25 @@ def test_squat_hysteresis_prevents_flicker():
         t += 0.05
         frame_idx += 1
         assert res.state == "BOTTOM", "Hysteresis must hold BOTTOM state against small jitter"
+
+
+def test_squat_video_starting_mid_movement_is_not_rejected():
+    """A clip that starts slightly bent (147 deg) must not log a false 'insufficient_depth'."""
+    squat = SquatExercise()
+    angles = [147, 150, 160, 175, 178]  # person straightens up at the start of the clip
+    angles += list(np.linspace(178, 90, 12)) + list(np.linspace(90, 175, 12))  # one real rep
+    for i, angle in enumerate(angles):
+        squat.update(make_squat_frame(i, i * 0.05, float(angle)), 1000, 1000, "right")
+
+    assert squat.rep_count == 1
+    assert squat.rejected_attempts == 0
+
+
+def test_squat_does_not_count_before_start_position_seen():
+    """Without ever standing up, dips in knee angle must not produce reps or rejects."""
+    squat = SquatExercise()
+    for i, angle in enumerate([140, 120, 95, 120, 140, 120, 95, 130]):
+        squat.update(make_squat_frame(i, i * 0.05, float(angle)), 1000, 1000, "right")
+
+    assert squat.reps == []
+    assert squat.rejected_attempts == 0
