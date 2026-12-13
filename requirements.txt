@@ -1,7 +1,7 @@
 opencv-python>=4.8.0.76
-mediapipe==0.10.14
+mediapipe==0.10.21
 numpy>=1.24.0,<2.0.0
-streamlit>=1.30.0
+streamlit>=1.60.0
 pandas>=2.0.0
 plotly>=5.18.0
 pyyaml>=6.0

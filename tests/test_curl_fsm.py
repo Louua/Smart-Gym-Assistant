@@ -96,3 +96,15 @@ def test_curl_shoulder_drift_compensation():
     assert curl.rep_count == 1
     # Should flag shoulder compensation in issues
     assert "shoulder_compensation" in curl.reps[0].issues
+
+
+def test_curl_video_starting_mid_curl_is_not_rejected():
+    """A clip starting with the arm half-bent must not log a false 'incomplete_flexion'."""
+    curl = BicepCurlExercise()
+    angles = [120, 135, 150, 160]  # arm extends at the start of the clip
+    angles += list(np.linspace(160, 40, 12)) + list(np.linspace(40, 160, 12))  # one real rep
+    for i, angle in enumerate(angles):
+        curl.update(make_curl_frame(i, i * 0.05, float(angle)), 1000, 1000, "right")
+
+    assert curl.rep_count == 1
+    assert curl.rejected_attempts == 0

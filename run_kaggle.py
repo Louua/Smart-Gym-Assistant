@@ -107,7 +107,9 @@ def process_video_headless(
                 "rom": round(r.max_angle - r.min_angle, 1),
                 "issues": "; ".join(r.issues) if r.issues else "None",
             })
-        df_reps = pd.DataFrame(rep_rows)
+        columns = ["rep_index", "valid", "start_s", "end_s", "duration_s", "min_angle", "max_angle", "rom", "issues"]
+        # Explicit columns keep the header row even when no reps were detected.
+        df_reps = pd.DataFrame(rep_rows, columns=columns)
         df_reps.to_csv(out_c, index=False)
         print(f"[OK] Repetition CSV saved to: {output_csv_path}")
 

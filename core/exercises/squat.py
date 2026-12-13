@@ -15,7 +15,7 @@ import math
 from typing import Dict, Any, List
 from core.models import PoseFrame, FrameResult, RepEvent
 from core.exercises.base import Exercise
-from core.geometry import angle_between, denormalize_point, trunk_inclination, select_side
+from core.geometry import angle_between, denormalize_point, trunk_inclination
 from core.feedback import format_feedback_list
 
 
@@ -69,7 +69,7 @@ class SquatExercise(Exercise):
                 mean_visibility=0.0,
             )
 
-        side = select_side(frame, side_override)
+        side = self._resolve_side(frame, side_override)
         sh_name = f"{side}_shoulder"
         hip_name = f"{side}_hip"
         knee_name = f"{side}_knee"
@@ -126,6 +126,12 @@ class SquatExercise(Exercise):
 
     def _advance_fsm(self, knee: float, timestamp_s: float, active_issues: List[str]) -> None:
         """Execute state machine transitions with hysteresis and rejection logic."""
+        if self.current_state == "STANDING" and not self._armed:
+            # Wait until the user is seen in the start position before counting anything.
+            if knee >= self.standing_min:
+                self._armed = True
+            return
+
         if self.current_state == "STANDING":
             if knee < self.descent_start:
                 # Begin new repetition

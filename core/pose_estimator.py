@@ -51,6 +51,16 @@ SKELETON_CONNECTIONS = [
 ]
 
 
+_ASCII_REPLACEMENTS = {"\u2014": "-", "\u2013": "-", "\u00b0": " deg", "\u2019": "'", "\u2264": "<=", "\u2265": ">="}
+
+
+def _ascii(text: str) -> str:
+    """Make text safe for OpenCV's ASCII-only Hershey fonts (otherwise glyphs render as '??')."""
+    for src, dst in _ASCII_REPLACEMENTS.items():
+        text = text.replace(src, dst)
+    return text.encode("ascii", "ignore").decode("ascii")
+
+
 class PoseEstimator:
     """Wrapper around MediaPipe Pose estimation."""
 
@@ -181,7 +191,7 @@ class PoseEstimator:
         if state is not None:
             cv2.putText(
                 annotated,
-                f"STATE: {state.upper()}",
+                _ascii(f"STATE: {state.upper()}"),
                 (20, 42),
                 cv2.FONT_HERSHEY_SIMPLEX,
                 0.8,
@@ -205,13 +215,22 @@ class PoseEstimator:
 
         # Angles readout (middle/bottom HUD or near joints)
         if angles:
-            angle_str = " | ".join(f"{k.capitalize()}: {v:.1f}°" for k, v in angles.items() if not np.isnan(v))
+            # OpenCV Hershey fonts are ASCII-only: "°" or emoji would render as "??".
+            angle_str = " | ".join(
+                f"{k.replace('_', ' ').title()}: {v:.1f} deg" for k, v in angles.items() if not np.isnan(v)
+            )
+            angle_str = _ascii(angle_str)
+            # Shrink the font if the readout would run past the right edge of the frame.
+            scale = 0.65
+            text_w = cv2.getTextSize(angle_str, cv2.FONT_HERSHEY_SIMPLEX, scale, 2)[0][0]
+            if text_w > w - 40:
+                scale = max(0.35, scale * (w - 40) / text_w)
             cv2.putText(
                 annotated,
                 angle_str,
                 (20, h - 25),
                 cv2.FONT_HERSHEY_SIMPLEX,
-                0.65,
+                scale,
                 (255, 255, 255),
                 2,
                 cv2.LINE_AA,
@@ -224,7 +243,7 @@ class PoseEstimator:
                 # Text with dark shadow for legibility
                 cv2.putText(
                     annotated,
-                    f"⚠️ {msg}",
+                    _ascii(f"! {msg}"),
                     (22, fb_y + 2),
                     cv2.FONT_HERSHEY_SIMPLEX,
                     0.7,
@@ -234,7 +253,7 @@ class PoseEstimator:
                 )
                 cv2.putText(
                     annotated,
-                    f"⚠️ {msg}",
+                    _ascii(f"! {msg}"),
                     (20, fb_y),
                     cv2.FONT_HERSHEY_SIMPLEX,
                     0.7,

@@ -99,7 +99,7 @@ class WorkoutPipeline:
             annotated = self.pose_estimator.draw_skeleton(
                 bgr_image=bgr_image,
                 pose_frame=tracked_pose,
-                active_side=self.side_override if self.side_override in ("left", "right") else None,
+                active_side=self.exercise.active_side,
                 angles=result.angles,
                 state=result.state,
                 rep_count=result.rep_count,
@@ -150,9 +150,14 @@ class WorkoutPipeline:
 
         # 3. Stability Score (0-100)
         # Measure penalty for issues detected during valid reps
-        total_issues_count = sum(len(r.issues) for r in valid_reps) + (rejected * 2)
-        penalty = total_issues_count * 10.0
-        stability_score = max(0.0, min(100.0, 100.0 - penalty))
+        # No completed reps means there is no movement to rate: score 0 rather than a
+        # misleading "perfectly stable" 100.
+        if valid_reps:
+            total_issues_count = sum(len(r.issues) for r in valid_reps) + (rejected * 2)
+            penalty = total_issues_count * 10.0
+            stability_score = max(0.0, min(100.0, 100.0 - penalty))
+        else:
+            stability_score = 0.0
 
         # 4. Overall Form Score (0-100): Weighted sum
         weights = self.config.get("scoring", {}).get(

@@ -14,7 +14,7 @@ import math
 from typing import Dict, Any, List, Tuple
 from core.models import PoseFrame, FrameResult, RepEvent
 from core.exercises.base import Exercise
-from core.geometry import angle_between, denormalize_point, select_side
+from core.geometry import angle_between, denormalize_point
 from core.feedback import format_feedback_list
 
 
@@ -69,7 +69,7 @@ class BicepCurlExercise(Exercise):
                 mean_visibility=0.0,
             )
 
-        side = select_side(frame, side_override)
+        side = self._resolve_side(frame, side_override)
         sh_name = f"{side}_shoulder"
         el_name = f"{side}_elbow"
         wr_name = f"{side}_wrist"
@@ -136,6 +136,12 @@ class BicepCurlExercise(Exercise):
         active_issues: List[str],
     ) -> None:
         """Execute state machine transitions with hysteresis and rejection logic."""
+        if self.current_state == "EXTENDED" and not self._armed:
+            # Wait until the user is seen in the start position before counting anything.
+            if elbow >= self.extended_min:
+                self._armed = True
+            return
+
         if self.current_state == "EXTENDED":
             if elbow < self.curling_start:
                 # Repetition starts
