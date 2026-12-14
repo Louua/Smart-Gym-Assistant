@@ -49,19 +49,13 @@ with col_cfg1:
         horizontal=False,
     )
 with col_cfg2:
-    if input_mode == "Upload Image (PNG/JPG)":
-        exercise_choice = st.selectbox(
-            "Exercise Type:",
-            ["Auto-Detect", "Squats", "Bicep Curls"],
-        )
-    else:
-        exercise_choice = st.radio(
-            "Exercise Type:",
-            ["Squats", "Bicep Curls"],
-            horizontal=True,
-            index=0 if st.session_state.get("active_exercise") != "Bicep Curls" else 1,
-        )
-        st.session_state["active_exercise"] = exercise_choice
+    exercise_choice = st.radio(
+        "Exercise Type:",
+        ["Squats", "Bicep Curls"],
+        horizontal=True,
+        index=0 if st.session_state.get("active_exercise") != "Bicep Curls" else 1,
+    )
+    st.session_state["active_exercise"] = exercise_choice
 with col_cfg3:
     side_override = st.selectbox(
         "Body Side:",
