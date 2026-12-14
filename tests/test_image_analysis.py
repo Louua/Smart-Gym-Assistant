@@ -76,6 +76,107 @@ def test_curl_image_analysis_computes_angles_and_feedback():
     assert len(result.solutions) >= 1
 
 
+def _run_autodetect(kps: dict[str, Keypoint]):
+    img = np.zeros((480, 640, 3), dtype=np.uint8)
+    pose_frame = PoseFrame(frame_idx=0, timestamp_s=0.0, keypoints=kps)
+    with patch("core.image_analysis.PoseEstimator") as mock_cls:
+        instance = mock_cls.return_value
+        instance.process_frame.return_value = pose_frame
+        instance.draw_skeleton.side_effect = lambda frame, *args, **kwargs: frame
+        return analyze_exercise_image(img, exercise_hint="Auto-Detect")
+
+
+def test_autodetect_squat_with_bent_elbows_still_detects_squats():
+    # Simulates a barbell/goblet squat where elbows are bent (< 90°) AND knees/hips are flexed.
+    kps = {
+        "left_shoulder": Keypoint(0.45, 0.35, 0.95),
+        "right_shoulder": Keypoint(0.55, 0.35, 0.95),
+        "left_elbow": Keypoint(0.45, 0.45, 0.95),
+        "right_elbow": Keypoint(0.55, 0.45, 0.95),
+        "left_wrist": Keypoint(0.45, 0.36, 0.95),
+        "right_wrist": Keypoint(0.55, 0.36, 0.95),
+        "left_hip": Keypoint(0.40, 0.62, 0.95),
+        "right_hip": Keypoint(0.42, 0.62, 0.95),
+        "left_knee": Keypoint(0.56, 0.65, 0.95),
+        "right_knee": Keypoint(0.58, 0.65, 0.95),
+        "left_ankle": Keypoint(0.48, 0.88, 0.95),
+        "right_ankle": Keypoint(0.50, 0.88, 0.95),
+    }
+    res = _run_autodetect(kps)
+    assert res.detected_exercise == "Squats"
+
+
+def test_autodetect_front_view_squat_uses_thigh_drop():
+    # Front-view squat: 2D knee angle looks wide (~155°), but hips dropped near knee height.
+    kps = {
+        "left_shoulder": Keypoint(0.44, 0.35, 0.95),
+        "right_shoulder": Keypoint(0.56, 0.35, 0.95),
+        "left_elbow": Keypoint(0.42, 0.44, 0.95),
+        "right_elbow": Keypoint(0.58, 0.44, 0.95),
+        "left_wrist": Keypoint(0.46, 0.37, 0.95),
+        "right_wrist": Keypoint(0.54, 0.37, 0.95),
+        "left_hip": Keypoint(0.46, 0.60, 0.95),
+        "right_hip": Keypoint(0.54, 0.60, 0.95),
+        "left_knee": Keypoint(0.43, 0.66, 0.95),
+        "right_knee": Keypoint(0.57, 0.66, 0.95),
+        "left_ankle": Keypoint(0.45, 0.88, 0.95),
+        "right_ankle": Keypoint(0.55, 0.88, 0.95),
+    }
+    res = _run_autodetect(kps)
+    assert res.detected_exercise == "Squats"
+
+
+def test_autodetect_bicep_curl():
+    res = _run_autodetect(_make_pose_frame(knee_bent=False, elbow_bent=True).keypoints)
+    assert res.detected_exercise == "Bicep Curls"
+
+
+def test_autodetect_horizontal_pushup_not_misclassified_as_curl():
+    # Horizontal torso (trunk_lean ~ 85°) with bent elbows -> should NOT be Bicep Curls.
+    kps = {
+        "left_shoulder": Keypoint(0.30, 0.60, 0.95),
+        "right_shoulder": Keypoint(0.30, 0.60, 0.95),
+        "left_elbow": Keypoint(0.30, 0.72, 0.95),
+        "right_elbow": Keypoint(0.30, 0.72, 0.95),
+        "left_wrist": Keypoint(0.38, 0.82, 0.95),
+        "right_wrist": Keypoint(0.38, 0.82, 0.95),
+        "left_hip": Keypoint(0.55, 0.62, 0.95),
+        "right_hip": Keypoint(0.55, 0.62, 0.95),
+        "left_knee": Keypoint(0.72, 0.66, 0.95),
+        "right_knee": Keypoint(0.72, 0.66, 0.95),
+        "left_ankle": Keypoint(0.88, 0.72, 0.95),
+        "right_ankle": Keypoint(0.88, 0.72, 0.95),
+    }
+    res = _run_autodetect(kps)
+    assert res.detected_exercise == "Other / Horizontal Posture"
+
+
+def test_autodetect_neutral_standing():
+    res = _run_autodetect(_make_pose_frame(knee_bent=False, elbow_bent=False).keypoints)
+    assert res.detected_exercise == "Standing / Neutral Posture"
+
+
+def test_autodetect_front_view_squat_with_wide_knee_angle_and_bent_elbows():
+    # Even if 2D knee angle looks >= 155° in front view and elbows are bent holding a bar,
+    # dropped hips (thigh_vertical_ratio < 0.72) must classify as Squats, not Bicep Curls.
+    kps = {
+        "left_shoulder": Keypoint(0.44, 0.36, 0.95),
+        "right_shoulder": Keypoint(0.56, 0.36, 0.95),
+        "left_elbow": Keypoint(0.43, 0.48, 0.95),
+        "right_elbow": Keypoint(0.57, 0.48, 0.95),
+        "left_wrist": Keypoint(0.44, 0.38, 0.95),
+        "right_wrist": Keypoint(0.56, 0.38, 0.95),
+        "left_hip": Keypoint(0.46, 0.62, 0.95),
+        "right_hip": Keypoint(0.54, 0.62, 0.95),
+        "left_knee": Keypoint(0.45, 0.69, 0.95),
+        "right_knee": Keypoint(0.55, 0.69, 0.95),
+        "left_ankle": Keypoint(0.45, 0.89, 0.95),
+        "right_ankle": Keypoint(0.55, 0.89, 0.95),
+    }
+    res = _run_autodetect(kps)
+    assert res.detected_exercise == "Squats"
+
+
 def test_image_analysis_with_real_skeleton_drawing():
     """Regression: draw_skeleton must accept the arguments analyze_exercise_image passes.
 

@@ -32,6 +32,133 @@ class ImageAnalysisResult:
     solutions: List[str] = field(default_factory=list)
 
 
+def _upper_arm_vertical_angle(
+    shoulder: tuple[float, float],
+    elbow: tuple[float, float],
+) -> float:
+    """Angle (deg) of the upper arm (shoulder -> elbow) from straight-down vertical."""
+    vx = elbow[0] - shoulder[0]
+    vy = elbow[1] - shoulder[1]  # positive y is downward in image coordinates
+    norm = math.hypot(vx, vy)
+    if norm < 1e-7:
+        return math.nan
+    cos_theta = max(-1.0, min(1.0, vy / norm))
+    return math.degrees(math.acos(cos_theta))
+
+
+def _classify_exercise(
+    kps: dict,
+    side: str,
+    w: int,
+    h: int,
+    knee_a: float | None,
+    hip_a: float | None,
+    elbow_a: float | None,
+    trunk_a: float | None,
+) -> str:
+    """Classify the exercise in a static image using multi-joint biomechanical cues."""
+    # 1. Horizontal torso (e.g. push-up, plank, bench press) is neither a squat nor a standing curl.
+    if trunk_a is not None and trunk_a > 55.0:
+        return "Other / Horizontal Posture"
+
+    def get_pt(s: str, joint: str) -> tuple[float, float] | None:
+        kp = kps.get(f"{s}_{joint}")
+        if kp is None or kp.visibility < MIN_JOINT_VISIBILITY:
+            return None
+        return denormalize_point(kp, w, h)
+
+    # Check both sides for arm & leg cues so an occluded/straight non-working side doesn't fool us.
+    best_curl_elbow = elbow_a
+    best_upper_arm_deg: float | None = None
+    elbow_below_shoulder = False
+
+    for s in (side, "right" if side == "left" else "left"):
+        sh = get_pt(s, "shoulder")
+        el = get_pt(s, "elbow")
+        wr = get_pt(s, "wrist")
+        if sh is not None and el is not None:
+            ua_deg = _upper_arm_vertical_angle(sh, el)
+            if not math.isnan(ua_deg) and (best_upper_arm_deg is None or ua_deg < best_upper_arm_deg):
+                best_upper_arm_deg = ua_deg
+            if el[1] > sh[1]:
+                elbow_below_shoulder = True
+            if wr is not None:
+                el_ang = angle_between(sh, el, wr)
+                if not math.isnan(el_ang) and (best_curl_elbow is None or el_ang < best_curl_elbow):
+                    best_curl_elbow = el_ang
+
+    # Compute thigh-to-shin vertical drop ratio (handles front-view squats where 2D knee angle foreshortens).
+    hip_pt = get_pt(side, "hip")
+    knee_pt = get_pt(side, "knee")
+    ankle_pt = get_pt(side, "ankle")
+    thigh_vertical_ratio: float | None = None
+    if hip_pt is not None and knee_pt is not None and ankle_pt is not None:
+        shin_dy = abs(ankle_pt[1] - knee_pt[1])
+        thigh_dy = abs(knee_pt[1] - hip_pt[1])
+        if shin_dy > 10.0:
+            thigh_vertical_ratio = thigh_dy / shin_dy
+
+    squat_score = 0.0
+    curl_score = 0.0
+
+    # --- Squat scoring ---
+    if knee_a is not None:
+        if knee_a <= 115.0:
+            squat_score += 3.0
+        elif knee_a < 148.0:
+            squat_score += 2.0
+        elif knee_a >= 160.0:
+            squat_score -= 1.0
+
+    if hip_a is not None:
+        if hip_a <= 115.0:
+            squat_score += 2.0
+        elif hip_a < 145.0:
+            squat_score += 1.0
+
+    if thigh_vertical_ratio is not None and thigh_vertical_ratio < 0.70:
+        squat_score += 2.0
+
+    if trunk_a is not None and 18.0 <= trunk_a <= 55.0:
+        squat_score += 1.0
+
+    # --- Bicep Curl scoring ---
+    # A standing bicep curl requires upright lower body; if knees/hips/thighs show a squat, penalize curl_score.
+    lower_body_squatting = (
+        (knee_a is not None and knee_a < 150.0)
+        or (hip_a is not None and hip_a < 145.0)
+        or (thigh_vertical_ratio is not None and thigh_vertical_ratio < 0.72)
+    )
+
+    if best_curl_elbow is not None and best_curl_elbow < 140.0 and elbow_below_shoulder:
+        if best_curl_elbow <= 80.0:
+            curl_score += 2.5
+        else:
+            curl_score += 1.5
+
+        if best_upper_arm_deg is not None and best_upper_arm_deg <= 35.0:
+            curl_score += 1.5
+        elif best_upper_arm_deg is not None and best_upper_arm_deg > 55.0:
+            # Arms held forward/horizontal (e.g. bodyweight squat arms out front) -> not a curl
+            curl_score -= 1.5
+
+    if lower_body_squatting:
+        curl_score -= 2.5
+        squat_score += 1.0
+    else:
+        if knee_a is not None and knee_a >= 155.0:
+            curl_score += 1.0
+        if trunk_a is not None and trunk_a <= 20.0:
+            curl_score += 0.5
+
+    # In a barbell/goblet squat, elbows are also bent; lower-body flexion must win.
+    if squat_score >= 2.0 and squat_score >= curl_score:
+        return "Squats"
+    if curl_score >= 2.5 and curl_score > squat_score:
+        return "Bicep Curls"
+    return "Standing / Neutral Posture"
+
+
 def analyze_exercise_image(
     bgr_image: np.ndarray,
     exercise_hint: str = "Auto-Detect",
@@ -101,15 +228,16 @@ def analyze_exercise_image(
         if exercise_hint in ("Squats", "Bicep Curls"):
             detected_exercise = exercise_hint
         else:
-            if knee_a is not None and knee_a < 145.0:
-                detected_exercise = "Squats"
-            elif knee_a is None and hip_a is not None and hip_a < 130.0:
-                # Feet out of frame: a strongly flexed hip still indicates a squat.
-                detected_exercise = "Squats"
-            elif elbow_a is not None and elbow_a < 135.0:
-                detected_exercise = "Bicep Curls"
-            else:
-                detected_exercise = "Standing / Neutral Posture"
+            detected_exercise = _classify_exercise(
+                kps=kps,
+                side=side,
+                w=w,
+                h=h,
+                knee_a=knee_a,
+                hip_a=hip_a,
+                elbow_a=elbow_a,
+                trunk_a=trunk_a,
+            )
 
         if detected_exercise == "Squats" and knee_a is None:
             posture_summary = "Squat Detected — Legs Not Fully Visible"
@@ -194,6 +322,20 @@ def analyze_exercise_image(
                 solutions.append(
                     "Stand tall with ribs stacked over hips (or sit against a bench) and lower the weight slightly if needed."
                 )
+
+        elif detected_exercise == "Other / Horizontal Posture":
+            posture_summary = "Horizontal / Floor Exercise Posture Detected"
+            measured = ", ".join(
+                f"{label} {angles[key]}°"
+                for key, label in (("trunk_lean", "trunk lean"), ("elbow_angle", "elbow"), ("knee_angle", "knee"))
+                if key in angles
+            )
+            explanations.append(
+                f"Torso is nearly horizontal ({measured}), which looks like a floor/bench movement (e.g., push-up or plank) rather than a squat or bicep curl."
+            )
+            solutions.append(
+                "Automated form coaching currently supports Squats and Bicep Curls. Upload a squat or bicep curl frame, or select the exercise manually above."
+            )
 
         else:
             posture_summary = "Neutral Standing / General Exercise Posture"
