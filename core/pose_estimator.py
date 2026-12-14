@@ -187,30 +187,26 @@ class PoseEstimator:
         cv2.rectangle(overlay, (0, 0), (w, hud_h), (20, 20, 20), -1)
         cv2.addWeighted(overlay, 0.75, annotated, 0.25, 0, annotated)
 
-        # State and Rep Count
-        if state is not None:
-            cv2.putText(
-                annotated,
-                _ascii(f"STATE: {state.upper()}"),
-                (20, 42),
-                cv2.FONT_HERSHEY_SIMPLEX,
-                0.8,
-                (0, 255, 255),
-                2,
-                cv2.LINE_AA,
-            )
+        # State and Rep Count. Both shrink together on narrow (e.g. portrait) frames so
+        # the left-aligned state never runs into the right-aligned rep counter.
+        font = cv2.FONT_HERSHEY_SIMPLEX
+        state_text = _ascii(f"STATE: {state.upper()}") if state is not None else ""
+        rep_text = f"REPS: {rep_count}" if rep_count is not None else ""
+        state_scale, rep_scale = 0.8, 1.0
+        state_w = cv2.getTextSize(state_text, font, state_scale, 2)[0][0] if state_text else 0
+        rep_w = cv2.getTextSize(rep_text, font, rep_scale, 2)[0][0] if rep_text else 0
+        margin, gap = 20, 30
+        needed = state_w + rep_w + 2 * margin + (gap if state_text and rep_text else 0)
+        if needed > w:
+            shrink = max(0.4, (w - 2 * margin - gap) / max(1, state_w + rep_w))
+            state_scale, rep_scale = state_scale * shrink, rep_scale * shrink
+            rep_w = cv2.getTextSize(rep_text, font, rep_scale, 2)[0][0] if rep_text else 0
 
-        if rep_count is not None:
-            rep_text = f"REPS: {rep_count}"
+        if state_text:
+            cv2.putText(annotated, state_text, (margin, 42), font, state_scale, (0, 255, 255), 2, cv2.LINE_AA)
+        if rep_text:
             cv2.putText(
-                annotated,
-                rep_text,
-                (w - 180, 45),
-                cv2.FONT_HERSHEY_SIMPLEX,
-                1.0,
-                (0, 255, 0),
-                2,
-                cv2.LINE_AA,
+                annotated, rep_text, (w - margin - rep_w, 45), font, rep_scale, (0, 255, 0), 2, cv2.LINE_AA
             )
 
         # Angles readout (middle/bottom HUD or near joints)

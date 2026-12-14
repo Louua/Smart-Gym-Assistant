@@ -18,16 +18,12 @@ import pandas as pd
 import streamlit as st
 
 from app.components.sidebar import render_sidebar
-from app.components.charts import (
-    create_angle_trajectory_chart,
-    create_radar_score_chart,
-    create_gauge_chart,
-)
+from app.components.session_report import render_session_report
 from core.config import load_config
 from core.exercises import create_exercise
 from core.image_analysis import analyze_exercise_image
 from core.pipeline import WorkoutPipeline
-from core.video_input import FileVideoSource, WebcamVideoSource, VideoOpenError
+from core.video_input import FileVideoSource, VideoOpenError
 
 st.set_page_config(
     page_title="Exercise Analysis — Smart Gym Assistant",
@@ -38,7 +34,7 @@ render_sidebar()
 
 st.title("🔬 1. Exercise Analysis")
 st.markdown(
-    "Upload an **exercise image** or **workout video file** (or use a sample video / webcam) "
+    "Upload an **exercise image** or **workout video file** (or use a sample video) "
     "to analyze movement biomechanics, detect form issues, and receive actionable coaching solutions."
 )
 
@@ -49,7 +45,7 @@ col_cfg1, col_cfg2, col_cfg3 = st.columns([2, 2, 2])
 with col_cfg1:
     input_mode = st.radio(
         "Input Type:",
-        ["Upload Image (PNG/JPG)", "Upload Video File (MP4/AVI/MOV)", "Sample Video", "Live Webcam"],
+        ["Upload Image (PNG/JPG)", "Upload Video File (MP4/AVI/MOV)", "Sample Video"],
         horizontal=False,
     )
 with col_cfg2:
@@ -72,6 +68,12 @@ with col_cfg3:
         ["auto", "left", "right"],
         help="'auto' selects the side with stronger landmark visibility.",
     )
+
+st.page_link(
+    "pages/3_Live_Workout.py",
+    label="Want real-time coaching from your camera? Open the Live Workout Coach",
+    icon="📹",
+)
 
 st.divider()
 
@@ -136,13 +138,11 @@ if input_mode == "Upload Image (PNG/JPG)":
                     st.markdown(f"- {sol}")
 
 # =====================================================================
-# MODE B: VIDEO / SAMPLE / WEBCAM ANALYSIS
+# MODE B: VIDEO FILE / SAMPLE VIDEO ANALYSIS
 # =====================================================================
 else:
     video_path = None
     uploaded_tmp_path = None
-    is_webcam = False
-    cam_index = 0
 
     if input_mode == "Upload Video File (MP4/AVI/MOV)":
         uploaded_vid = st.file_uploader(
@@ -184,19 +184,15 @@ else:
             chosen = st.selectbox("Select Sample Video:", names, index=default_idx)
             video_path = str(sample_dir / chosen)
 
-    else:
-        is_webcam = True
-        cam_index = int(st.number_input("Webcam Device Index:", min_value=0, max_value=5, value=0))
-
     run_btn = st.button(
         "▶️ Start Exercise Analysis",
         type="primary",
-        disabled=(not is_webcam and video_path is None),
+        disabled=video_path is None,
     )
 
     if run_btn:
         try:
-            source = WebcamVideoSource(device_index=cam_index) if is_webcam else FileVideoSource(video_path)
+            source = FileVideoSource(video_path)
         except VideoOpenError as exc:
             st.error(f"Could not open video source: {exc}")
             st.stop()
@@ -238,7 +234,7 @@ else:
                 else:
                     feedback_box.success("Form looks clean!")
 
-                if not is_webcam and total_frames > 1:
+                if total_frames > 1:
                     progress_bar.progress(min(1.0, (frame_res.frame_idx + 1) / total_frames))
         finally:
             source.release()
@@ -259,61 +255,4 @@ else:
     if session_result is not None:
         st.divider()
         st.subheader("📈 Session Analytics, Explanations & Export")
-
-        reps = session_result.reps
-        valid_reps = [r for r in reps if r.valid]
-        summary = session_result.summary
-        overall_score = summary.get("overall_form", 0.0)
-
-        k1, k2, k3, k4 = st.columns(4)
-        k1.metric("Valid Repetitions", len(valid_reps))
-        k2.metric("Rejected Attempts", session_result.rejected_attempts)
-        k3.metric("Overall Form Score", f"{overall_score:.1f}%")
-        k4.metric("Throughput", f"{summary.get('effective_fps', 0.0):.1f} FPS")
-
-        c_gauge, c_radar = st.columns(2)
-        with c_gauge:
-            st.plotly_chart(create_gauge_chart(overall_score, "Overall Form Quality"), width="stretch")
-        with c_radar:
-            st.plotly_chart(create_radar_score_chart(summary), width="stretch")
-
-        thresholds = cfg.get("squat" if "squat" in session_result.exercise.lower() else "bicep_curl", {})
-        fig_traj = create_angle_trajectory_chart(
-            frames=session_result.frames,
-            reps=reps,
-            exercise_name=session_result.exercise,
-            thresholds=thresholds,
-        )
-        st.plotly_chart(fig_traj, width="stretch")
-
-        if reps:
-            rep_rows = [
-                {
-                    "Rep": r.rep_index,
-                    "Valid": r.valid,
-                    "Duration (s)": round(r.end_s - r.start_s, 2),
-                    "Min Angle (°)": round(r.min_angle, 1),
-                    "Max Angle (°)": round(r.max_angle, 1),
-                    "ROM (°)": round(r.max_angle - r.min_angle, 1),
-                    "Issues / Coaching Cues": "; ".join(r.issues) if r.issues else "None",
-                }
-                for r in reps
-            ]
-            df_reps = pd.DataFrame(rep_rows)
-            st.dataframe(df_reps, width="stretch")
-
-            dl1, dl2 = st.columns(2)
-            with dl1:
-                st.download_button(
-                    "⬇️ Download Reps CSV",
-                    data=df_reps.to_csv(index=False).encode("utf-8"),
-                    file_name="exercise_reps.csv",
-                    mime="text/csv",
-                )
-            with dl2:
-                st.download_button(
-                    "⬇️ Download Session JSON",
-                    data=session_result.to_json(indent=2).encode("utf-8"),
-                    file_name="exercise_session.json",
-                    mime="application/json",
-                )
+        render_session_report(session_result, cfg, key_prefix="video")

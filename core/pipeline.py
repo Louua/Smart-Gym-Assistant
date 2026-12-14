@@ -71,45 +71,53 @@ class WorkoutPipeline:
         self.frame_latencies.clear()
         self.frame_results.clear()
 
-        w, h = self.source.dimensions
+        try:
+            for frame_idx, timestamp_s, bgr_image in self.source.frames():
+                yield self.process_frame(frame_idx, timestamp_s, bgr_image)
+        finally:
+            if self._owns_pose_estimator:
+                self.pose_estimator.close()
 
-        for frame_idx, timestamp_s, bgr_image in self.source.frames():
-            t0 = time.perf_counter()
+    def process_frame(
+        self, frame_idx: int, timestamp_s: float, bgr_image: np.ndarray
+    ) -> Tuple[np.ndarray, FrameResult]:
+        """Run one frame through Modules 2-4 and return (annotated_bgr_frame, FrameResult).
 
-            # Step 1 & 2: Pose estimation
-            raw_pose = self.pose_estimator.process_frame(bgr_image, frame_idx, timestamp_s)
+        Used by run() for files and directly by the live camera session (core.live).
+        """
+        h, w = bgr_image.shape[:2]
+        t0 = time.perf_counter()
 
-            # Step 3: Temporal tracking & smoothing
-            tracked_pose = self.tracker.update(raw_pose)
+        # Step 1 & 2: Pose estimation
+        raw_pose = self.pose_estimator.process_frame(bgr_image, frame_idx, timestamp_s)
 
-            # Step 4: Exercise analysis & FSM
-            result = self.exercise.update(
-                tracked_pose,
-                image_width=w,
-                image_height=h,
-                side_override=self.side_override,
-            )
+        # Step 3: Temporal tracking & smoothing
+        tracked_pose = self.tracker.update(raw_pose)
 
-            # Measure inference & analysis latency
-            latency_ms = (time.perf_counter() - t0) * 1000.0
-            self.frame_latencies.append(latency_ms)
-            self.frame_results.append(result)
+        # Step 4: Exercise analysis & FSM
+        result = self.exercise.update(
+            tracked_pose,
+            image_width=w,
+            image_height=h,
+            side_override=self.side_override,
+        )
 
-            # Draw HUD skeleton
-            annotated = self.pose_estimator.draw_skeleton(
-                bgr_image=bgr_image,
-                pose_frame=tracked_pose,
-                active_side=self.exercise.active_side,
-                angles=result.angles,
-                state=result.state,
-                rep_count=result.rep_count,
-                feedback=result.active_feedback,
-            )
+        # Measure inference & analysis latency
+        latency_ms = (time.perf_counter() - t0) * 1000.0
+        self.frame_latencies.append(latency_ms)
+        self.frame_results.append(result)
 
-            yield (annotated, result)
-
-        if self._owns_pose_estimator:
-            self.pose_estimator.close()
+        # Draw HUD skeleton
+        annotated = self.pose_estimator.draw_skeleton(
+            bgr_image=bgr_image,
+            pose_frame=tracked_pose,
+            active_side=self.exercise.active_side,
+            angles=result.angles,
+            state=result.state,
+            rep_count=result.rep_count,
+            feedback=result.active_feedback,
+        )
+        return annotated, result
 
     def run_to_completion(self) -> SessionResult:
         """Execute entire video and return aggregated SessionResult."""

@@ -14,6 +14,7 @@ def render_sidebar() -> None:
         st.markdown("#### 🧭 **Main Sections**")
         st.page_link("Home.py", label="Home", icon="🏠")
         st.page_link("pages/1_Exercise_Analysis.py", label="1. Exercise Analysis", icon="🔬")
+        st.page_link("pages/3_Live_Workout.py", label="Live Workout Coach", icon="📹")
         st.page_link("pages/2_Fitness_Recommendations.py", label="2. Fitness Recommendations", icon="🧭")
 
         st.divider()
@@ -31,7 +32,7 @@ def render_sidebar() -> None:
             st.caption(f"Rejected: {session_result.rejected_attempts}")
             st.caption(f"Score: {session_result.summary.get('overall_form', 0.0):.1f}%")
         else:
-            st.info("No completed video session yet")
+            st.info("No completed session yet")
 
         st.divider()
         st.caption("Polytechnic Institute • 2026-2027")
