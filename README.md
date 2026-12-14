@@ -10,7 +10,7 @@
 
 ## 1. Overview & Biomechanical Philosophy
 
-The **Smart Gym Assistant** is a camera-agnostic, edge-first Computer Vision system that transforms standard video footage (smartphones, recorded MP4/AVI/MOV files, or real-time webcams) into structured biomechanical feedback.
+The **Smart Gym Assistant** is a camera-agnostic, edge-first Computer Vision system that transforms standard video footage (smartphones, recorded MP4/AVI/MOV files, or a live browser camera) into structured biomechanical feedback.
 
 ### Problems Solved in Solo Resistance Training
 1. **Lost Counts:** Losing track of repetitions mid-set due to physical fatigue.
@@ -127,8 +127,9 @@ streamlit run app/Home.py
 ```
 Open your browser at `http://localhost:8501`.
 
-The app is organized into **two main sections**:
-1. **Exercise Analysis (`app/pages/1_Exercise_Analysis.py`):** Upload an exercise image (`.png`, `.jpg`) or workout video (`.mp4`, `.avi`, `.mov`), or use a sample/webcam feed for pose detection, biomechanical explanations, coaching solutions, and Plotly analytics.
+The app is organized into **three sections**:
+1. **Exercise Analysis (`app/pages/1_Exercise_Analysis.py`):** Upload an exercise image (`.png`, `.jpg`) or workout video (`.mp4`, `.avi`, `.mov`), or use a sample video, for pose detection, biomechanical explanations, coaching solutions, and Plotly analytics.
+1. **Live Workout Coach (`app/pages/3_Live_Workout.py`):** Train in front of your camera for **real-time** rep counting, form cues, a live angle chart and a rep target, then get the full session report when you press Stop. The browser camera works on `localhost`; other devices need the app served over HTTPS.
 2. **Personalized Fitness Recommendations (`app/pages/2_Fitness_Recommendations.py`):** Enter your weight, height, gender, fitness goal (*Improving Fitness*, *Building Strength*, *Increasing Endurance*, *Staying Active*), experience level, and joint-friendly preferences to generate a safety-first weekly plan (exportable as Markdown or JSON).
 
 ---

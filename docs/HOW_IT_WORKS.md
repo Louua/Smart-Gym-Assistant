@@ -21,7 +21,7 @@
 9. [Personalized fitness recommendations](#9-personalized-fitness-recommendations)
 10. [Try it yourself](#10-try-it-yourself)
 11. [Results on real videos](#11-results-on-real-videos)
-12. [Dashboard, CLI and evaluation tools](#12-dashboard-cli-and-evaluation-tools)
+12. [Dashboard, CLI and evaluation tools](#12-dashboard-cli-and-evaluation-tools) (incl. [12.1 Live Workout Coach](#121-live-workout-coach))
 13. [Configuration reference](#13-configuration-reference)
 14. [Limitations](#14-limitations)
 15. [Function reference](#15-function-reference)
@@ -31,11 +31,12 @@
 
 ## 1. What the app does
 
-Smart Gym Assistant is a **computer-vision workout coach** that runs on an ordinary laptop CPU. It has two sections:
+Smart Gym Assistant is a **computer-vision workout coach** that runs on an ordinary laptop CPU. It has three parts:
 
 | Section | Input | Output |
 |---|---|---|
-| **🔬 Exercise Analysis** | A photo, a video file, or a live webcam of someone doing **squats** or **bicep curls** | A skeleton overlay with joint angles, a **repetition count**, **rejected attempts** with the reason, live coaching cues, 0–100 form scores, charts, and CSV/JSON export |
+| **🔬 Exercise Analysis** | A photo or a video file of someone doing **squats** or **bicep curls** | A skeleton overlay with joint angles, a **repetition count**, **rejected attempts** with the reason, live coaching cues, 0–100 form scores, charts, and CSV/JSON export |
+| **📹 Live Workout Coach** | Your **camera, live in the browser**, while you train | The same analysis in real time: skeleton overlay, rep counter with a target, instant form cues, a live angle chart, then the full report when you press Stop ([§12.1](#121-live-workout-coach)) |
 | **🧭 Fitness Recommendations** | Weight, height, gender, goal, experience level, equipment, schedule, joint-friendly options | A weekly, safety-first exercise plan, exportable as Markdown or JSON |
 
 The core design choice is **explainability**: a neural network only finds the body joints. Everything after that (angles, rep counting, form errors, scores, recommendations) is **plain geometry and explicit rules**, so every decision can be traced back to a number and a threshold.
@@ -186,7 +187,8 @@ All sources share one interface, `VideoSource`, so the pipeline does not care wh
 | `VideoSource.frames()` | Generator yielding `(frame_idx, timestamp_s, bgr_image)` |
 | `.fps`, `.dimensions`, `.frame_count` | Frame rate (falls back to 30 if unknown), `(width, height)` after resizing, total frames (−1 for a live stream) |
 | `FileVideoSource(path, max_width=960)` | Reads MP4/AVI/MOV with OpenCV. Wide videos are **downscaled to 960 px** (keeping the aspect ratio) to keep inference fast. Timestamps are `frame_idx / fps`, so they are exact. |
-| `WebcamVideoSource(device_index)` | Reads a live camera. Timestamps come from a real clock, because webcam frame rates vary. |
+| `WebcamVideoSource(device_index)` | Reads a camera attached to the machine running Python (used by scripts; the dashboard uses the browser camera instead, see [§12.1](#121-live-workout-coach)). Timestamps come from a real clock, because webcam frame rates vary. |
+| `LiveFrameSource` ([`core/live.py`](../core/live.py)) | Metadata-only source for the browser camera: frames are *pushed* into the pipeline one at a time instead of being read in a loop. |
 | `release()` / context manager | Always frees the file or camera handle |
 | `VideoOpenError` | Raised when the file or camera cannot be opened, so the UI can show a clear error |
 
@@ -752,8 +754,10 @@ An annotated frame from the kettlebell video at the bottom of rep 3, as written 
 
 | Entry point | File | What it does |
 |---|---|---|
-| Streamlit home | [`app/Home.py`](../app/Home.py) | Landing page with links to the two sections |
-| Exercise Analysis page | [`app/pages/1_Exercise_Analysis.py`](../app/pages/1_Exercise_Analysis.py) | Image mode (`analyze_exercise_image`), or video/sample/webcam mode (`WorkoutPipeline.run()` streamed frame by frame, live telemetry, then gauge, radar and trajectory charts, a rep table, and CSV/JSON download) |
+| Streamlit home | [`app/Home.py`](../app/Home.py) | Landing page with links to every section |
+| Exercise Analysis page | [`app/pages/1_Exercise_Analysis.py`](../app/pages/1_Exercise_Analysis.py) | Image mode (`analyze_exercise_image`), or video/sample mode (`WorkoutPipeline.run()` streamed frame by frame, live telemetry, then the session report) |
+| Live Workout Coach page | [`app/pages/3_Live_Workout.py`](../app/pages/3_Live_Workout.py) | Browser camera → `LiveCoach` in real time, live stats panel, then the session report (see [§12.1](#121-live-workout-coach)) |
+| Session report | [`app/components/session_report.py`](../app/components/session_report.py) | `render_session_report()`: score tiles, gauge, radar and trajectory charts, a rep table, and CSV/JSON download (shared by both pages) |
 | Fitness Recommendations page | [`app/pages/2_Fitness_Recommendations.py`](../app/pages/2_Fitness_Recommendations.py) | Form → `generate_recommendation_plan` → plan with Markdown/JSON download |
 | Charts | [`app/components/charts.py`](../app/components/charts.py) | `create_angle_trajectory_chart` (angle curve with threshold lines and green/red rep windows), `create_radar_score_chart`, `create_gauge_chart` (Plotly) |
 | Sidebar | [`app/components/sidebar.py`](../app/components/sidebar.py) | Navigation and a summary of the last session |
@@ -765,8 +769,43 @@ An annotated frame from the kettlebell video at the bottom of rep 3, as written 
 ```bash
 streamlit run app/Home.py                                     # dashboard
 python run_kaggle.py --video my_squats.mp4 --exercise Squats  # headless
-pytest -q                                                     # 31 unit tests
+pytest -q                                                     # 47 unit tests
 ```
+
+### 12.1 Live Workout Coach
+
+The live page streams the **browser's camera** to the Python server over **WebRTC** (library: [`streamlit-webrtc`](https://github.com/whitphx/streamlit-webrtc)), runs every frame through the *same* pipeline as a video file, and streams the annotated frame back, typically at 25–30 FPS on a laptop CPU.
+
+```mermaid
+sequenceDiagram
+    participant B as Browser camera
+    participant W as WebRTC worker thread
+    participant C as LiveCoach (lock)
+    participant S as Streamlit script
+    B->>W: video frame
+    W->>C: process(bgr)
+    C->>C: mirror, downscale to 640 px, WorkoutPipeline.process_frame()
+    C-->>W: annotated frame
+    W-->>B: video with skeleton and HUD
+    loop every 0.25 s while playing
+        S->>C: snapshot()
+        C-->>S: reps, state, feedback, angles, FPS
+    end
+    S->>C: finish() after Stop
+    C-->>S: SessionResult, shown with the same report as video files
+```
+
+| Piece | File | What it does |
+|---|---|---|
+| `WorkoutPipeline.process_frame(idx, t, bgr)` | [`core/pipeline.py`](../core/pipeline.py) | One frame through Modules 2–4. `run()` calls it in a loop for files; the live session calls it per camera frame, so both paths share every rule. |
+| `LiveSession` | [`core/live.py`](../core/live.py) | One workout: optional **mirror** (selfie view), downscale to 640 px wide for speed, clock-based timestamps, FPS estimate, and a 600-point history of the main angle (knee or elbow) for the live chart. |
+| `LiveCoach` | [`core/live.py`](../core/live.py) | Thread-safe front end. Camera frames arrive on a background thread while the page reads counters on another, so every call takes a lock. It creates a session on the first frame, so pressing **Start** after **Stop** begins a new workout. `finish()` returns the report, or nothing for sessions under ~1 s (`MIN_FRAMES_FOR_REPORT = 30`). |
+| `LiveSnapshot` | [`core/live.py`](../core/live.py) | Read-only copy of reps, rejects, state, feedback, angles, FPS and the last rep, for the stats panel. |
+
+**On the page:** pick the exercise, body side and a **target rep count** (balloons when you reach it). **Mirror view** flips the image like a mirror, which does not change any angle. **Fast mode** uses the lighter pose model (`model_complexity=0`). **Restart counter** zeroes the workout without stopping the camera. Changing a setting starts a new workout.
+
+> **Tested end to end:** headless Chrome fed the real 2-squat video in as its camera (looping): 6/6 squats counted, 98.5 % form score in a clean run. The live path gives the same reps as file analysis on the same frames (`tests/test_live.py` checks the counting, the report and the reset rules with a scripted pose).
+
 
 ---
 
@@ -804,7 +843,8 @@ All thresholds live in [`config/thresholds.yaml`](../config/thresholds.yaml) and
 | Angles are 2D projections | A single camera has no depth, so a front-view curl can read an impossible ~10° elbow | Film in a side or 45° view (as the app recommends) |
 | Fixed thresholds | Body proportions and exercise standards differ | Edit `config/thresholds.yaml` |
 | Stick-figure demos are not detected | MediaPipe needs a real human image | Use real recordings for testing and evaluation |
-| Webcam mode uses the server's camera | Streamlit runs the Python code on the server | Use it locally; upload files when the app is hosted |
+| Browser camera needs a secure page | Browsers only allow camera access on `https://` or `localhost` | Open the app at `localhost`; for a phone on the same network or a hosted copy, serve it over HTTPS |
+| Live video goes through the server | Pose estimation runs in Python, not in the browser | Fine on a laptop; a hosted copy needs CPU per user and may need a TURN server behind strict firewalls |
 
 ---
 
@@ -818,6 +858,7 @@ All thresholds live in [`config/thresholds.yaml`](../config/thresholds.yaml) and
 | `config.py` | `load_config(path=None)` | Defaults deep-merged with `config/thresholds.yaml` |
 | `models.py` | `Keypoint`, `PoseFrame`, `FrameResult`, `RepEvent`, `SessionResult.to_dict()/to_json()` | Data contracts between modules |
 | `video_input.py` | `FileVideoSource`, `WebcamVideoSource`, `VideoOpenError` | Module 1 |
+| `live.py` | `LiveCoach.process()/snapshot()/finish()/reset()/configure()`, `LiveSession`, `LiveSnapshot`, `LiveFrameSource` | Real-time browser-camera sessions |
 | `pose_estimator.py` | `PoseEstimator.process_frame()`, `.draw_skeleton()`, `.close()`, `_ascii()` | Module 2 |
 | `tracker.py` | `TemporalTracker.update()`, `.smooth_angle()`, `.trajectory()`, `.reset()` | Module 3: smoothing and occlusion |
 | `geometry.py` | `angle_between()`, `denormalize_point()`, `trunk_inclination()`, `select_side()` | Module 3: geometry |
@@ -826,7 +867,7 @@ All thresholds live in [`config/thresholds.yaml`](../config/thresholds.yaml) and
 | `exercises/bicep_curl.py` | `BicepCurlExercise.update()`, `._advance_fsm()` | Curl FSM + shoulder-drift rule |
 | `exercises/__init__.py` | `EXERCISE_REGISTRY`, `create_exercise(name, config)` | Factory: add a new exercise by registering one class |
 | `feedback.py` | `get_feedback_message()`, `format_feedback_list()` | Issue code → coaching text |
-| `pipeline.py` | `WorkoutPipeline.run()`, `.run_to_completion()`, `.compute_session_result()` | Orchestration, latency, scores |
+| `pipeline.py` | `WorkoutPipeline.run()`, `.process_frame()`, `.run_to_completion()`, `.compute_session_result()` | Orchestration, latency, scores |
 | `image_analysis.py` | `analyze_exercise_image()`, `ImageAnalysisResult` | Single-photo analysis |
 | `recommendations.py` | `UserProfile`, `generate_recommendation_plan()`, `_pick_*_variant()`, `RecommendationPlan.to_markdown()/to_json()` | Fitness plan rules |
 

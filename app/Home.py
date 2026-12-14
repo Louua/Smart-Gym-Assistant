@@ -42,7 +42,7 @@ with col1:
     st.markdown(
         """
         Upload an **exercise image** (`.png`, `.jpg`) or **workout video file** (`.mp4`, `.avi`, `.mov`),
-        or use a live webcam / demo clip.
+        or use a demo clip.
 
         - **Pose & Angle Detection:** Extracts 12 biomechanical landmarks via MediaPipe Pose.
         - **Form Explanations & Solutions:** Diagnoses squat depth, trunk lean, elbow flexion, and repetition quality.
@@ -68,6 +68,17 @@ with col2:
         st.switch_page("pages/2_Fitness_Recommendations.py")
 
 st.divider()
+
+col_live_txt, col_live_btn = st.columns([3, 1], gap="large", vertical_alignment="center")
+with col_live_txt:
+    st.markdown("### 📹 Live Workout Coach")
+    st.markdown(
+        "Train in front of your **camera** and get **real-time rep counting and form coaching**: "
+        "live skeleton overlay, instant feedback, a rep goal, and a full report when you stop."
+    )
+with col_live_btn:
+    if st.button("Start a Live Workout →", type="primary", width="stretch"):
+        st.switch_page("pages/3_Live_Workout.py")
 
 st.info(
     "**Camera Setup Tip:** For the most accurate Exercise Analysis, position your camera at waist/chest height "
