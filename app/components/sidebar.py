@@ -2,20 +2,22 @@
 
 from __future__ import annotations
 import streamlit as st
+from app.components.theme import inject_custom_css
 
 
 def render_sidebar() -> None:
     """Render unified navigation and status sidebar."""
+    inject_custom_css()
     with st.sidebar:
         st.markdown("### 🏋️ **Smart Gym Assistant**")
-        st.caption("Exercise Analysis & Personalized Fitness")
+        st.caption("Computer Vision & Health-First Coaching")
         st.divider()
 
-        st.markdown("#### 🧭 **Main Sections**")
+        st.markdown("#### 🧭 **Navigation**")
         st.page_link("Home.py", label="Home", icon="🏠")
         st.page_link("pages/1_Exercise_Analysis.py", label="1. Exercise Analysis", icon="🔬")
-        st.page_link("pages/3_Live_Workout.py", label="Live Workout Coach", icon="📹")
         st.page_link("pages/2_Fitness_Recommendations.py", label="2. Fitness Recommendations", icon="🧭")
+        st.page_link("pages/3_Live_Workout.py", label="Live Workout Coach", icon="📹")
 
         st.divider()
 

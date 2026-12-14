@@ -12,6 +12,7 @@ if str(_root) not in sys.path:
 
 import streamlit as st
 from app.components.sidebar import render_sidebar
+from app.components.theme import render_page_header
 from core.recommendations import (
     UserProfile,
     VALID_GOALS,
@@ -27,10 +28,14 @@ st.set_page_config(
 )
 render_sidebar()
 
-st.title("🧭 2. Personalized Fitness Recommendations")
-st.markdown(
-    "Enter your personal details, preferences, and fitness goals to generate a **safe, accessible, "
-    "health-first exercise plan** tailored to your experience level."
+render_page_header(
+    badge="Section 2 • Health-First Planning",
+    title="🧭 Personalized Fitness Recommendations",
+    subtitle=(
+        "Enter your personal details, preferences, and fitness goals to generate a safe, "
+        "accessible weekly exercise plan tailored to your experience level."
+    ),
+    pills=["🛡️ Joint-Friendly Options", "📋 Weekly Schedule", "⬇️ Markdown & JSON Export"],
 )
 
 with st.form("recommendation_form"):

@@ -19,6 +19,7 @@ import streamlit as st
 
 from app.components.sidebar import render_sidebar
 from app.components.session_report import render_session_report
+from app.components.theme import render_page_header
 from core.config import load_config
 from core.exercises import create_exercise
 from core.image_analysis import analyze_exercise_image
@@ -32,36 +33,41 @@ st.set_page_config(
 )
 render_sidebar()
 
-st.title("🔬 1. Exercise Analysis")
-st.markdown(
-    "Upload an **exercise image** or **workout video file** (or use a sample video) "
-    "to analyze movement biomechanics, detect form issues, and receive actionable coaching solutions."
+render_page_header(
+    badge="Section 1 • Computer Vision Analysis",
+    title="🔬 Exercise Analysis",
+    subtitle=(
+        "Upload an exercise image or workout video file (or pick a sample clip) "
+        "to inspect joint angles, repetition form, and actionable coaching solutions."
+    ),
+    pills=["🖼️ Image Posture Check", "🎬 Video Rep Tracking", "📈 Plotly Analytics"],
 )
 
 cfg = load_config()
 
 # --- Input & Configuration ---
-col_cfg1, col_cfg2, col_cfg3 = st.columns([2, 2, 2])
-with col_cfg1:
-    input_mode = st.radio(
-        "Input Type:",
-        ["Upload Image (PNG/JPG)", "Upload Video File (MP4/AVI/MOV)", "Sample Video"],
-        horizontal=False,
-    )
-with col_cfg2:
-    exercise_choice = st.radio(
-        "Exercise Type:",
-        ["Squats", "Bicep Curls"],
-        horizontal=True,
-        index=0 if st.session_state.get("active_exercise") != "Bicep Curls" else 1,
-    )
-    st.session_state["active_exercise"] = exercise_choice
-with col_cfg3:
-    side_override = st.selectbox(
-        "Body Side:",
-        ["auto", "left", "right"],
-        help="'auto' selects the side with stronger landmark visibility.",
-    )
+with st.container(border=True):
+    col_cfg1, col_cfg2, col_cfg3 = st.columns([2, 2, 2])
+    with col_cfg1:
+        input_mode = st.radio(
+            "Input Type:",
+            ["Upload Image (PNG/JPG)", "Upload Video File (MP4/AVI/MOV)", "Sample Video"],
+            horizontal=False,
+        )
+    with col_cfg2:
+        exercise_choice = st.radio(
+            "Exercise Type:",
+            ["Squats", "Bicep Curls"],
+            horizontal=True,
+            index=0 if st.session_state.get("active_exercise") != "Bicep Curls" else 1,
+        )
+        st.session_state["active_exercise"] = exercise_choice
+    with col_cfg3:
+        side_override = st.selectbox(
+            "Body Side:",
+            ["auto", "left", "right"],
+            help="'auto' selects the side with stronger landmark visibility.",
+        )
 
 st.page_link(
     "pages/3_Live_Workout.py",

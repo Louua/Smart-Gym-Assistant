@@ -21,6 +21,7 @@ from streamlit_webrtc import WebRtcMode, webrtc_streamer
 
 from app.components.session_report import render_session_report
 from app.components.sidebar import render_sidebar
+from app.components.theme import render_page_header
 from core.config import load_config
 from core.feedback import get_feedback_message
 from core.live import PRIMARY_ANGLE, LiveCoach, LiveSession, LiveSnapshot
@@ -39,10 +40,14 @@ st.set_page_config(
 )
 render_sidebar()
 
-st.title("📹 Live Workout Coach")
-st.markdown(
-    "Train in front of your camera: the app tracks your body in real time, **counts your reps**, "
-    "and **coaches your form** as you move. Press **Stop** to get your full session report."
+render_page_header(
+    badge="Real-Time Camera • WebRTC Coach",
+    title="📹 Live Workout Coach",
+    subtitle=(
+        "Train in front of your browser camera for real-time skeleton tracking, rep counting, "
+        "and instant form coaching. Press Stop to view your full session report."
+    ),
+    pills=["📷 Live Browser Camera", "🔢 Real-Time Rep Counter", "⚡ Instant Form Cues"],
 )
 
 cfg = load_config()
