@@ -88,7 +88,7 @@ if input_mode == "Upload Image (PNG/JPG)":
     )
 
     if uploaded_img is not None:
-        file_bytes = np.asarray(bytearray(uploaded_img.read()), dtype=np.uint8)
+        file_bytes = np.asarray(bytearray(uploaded_img.getvalue()), dtype=np.uint8)
         bgr_img = cv2.imdecode(file_bytes, cv2.IMREAD_COLOR)
 
         if bgr_img is None:
@@ -142,6 +142,7 @@ if input_mode == "Upload Image (PNG/JPG)":
 # =====================================================================
 else:
     video_path = None
+    uploaded_vid = None
     uploaded_tmp_path = None
 
     if input_mode == "Upload Video File (MP4/AVI/MOV)":
@@ -150,12 +151,7 @@ else:
             type=["mp4", "avi", "mov", "mkv"],
         )
         if uploaded_vid is not None:
-            suffix = Path(uploaded_vid.name).suffix.lower() or ".mp4"
-            with tempfile.NamedTemporaryFile(delete=False, suffix=suffix) as tfile:
-                tfile.write(uploaded_vid.read())
-            video_path = tfile.name
-            uploaded_tmp_path = video_path
-            st.success(f"Loaded video: {uploaded_vid.name}")
+            st.success(f"Loaded video: {uploaded_vid.name} ({uploaded_vid.size / (1024 * 1024):.1f} MB)")
 
     elif input_mode == "Sample Video":
         sample_dir = Path("data/videos")
@@ -184,16 +180,26 @@ else:
             chosen = st.selectbox("Select Sample Video:", names, index=default_idx)
             video_path = str(sample_dir / chosen)
 
+    ready_to_run = (video_path is not None) or (uploaded_vid is not None)
     run_btn = st.button(
         "▶️ Start Exercise Analysis",
         type="primary",
-        disabled=video_path is None,
+        disabled=not ready_to_run,
     )
 
     if run_btn:
+        if uploaded_vid is not None:
+            suffix = Path(uploaded_vid.name).suffix.lower() or ".mp4"
+            with tempfile.NamedTemporaryFile(delete=False, suffix=suffix) as tfile:
+                tfile.write(uploaded_vid.getvalue())
+            video_path = tfile.name
+            uploaded_tmp_path = video_path
+
         try:
             source = FileVideoSource(video_path)
         except VideoOpenError as exc:
+            if uploaded_tmp_path is not None:
+                Path(uploaded_tmp_path).unlink(missing_ok=True)
             st.error(f"Could not open video source: {exc}")
             st.stop()
 
@@ -216,9 +222,11 @@ else:
             feedback_box = st.empty()
 
         total_frames = source.frame_count if source.frame_count > 0 else 1
+        processed_frames = 0
 
         try:
             for annotated_bgr, frame_res in pipeline.run():
+                processed_frames += 1
                 rgb = cv2.cvtColor(annotated_bgr, cv2.COLOR_BGR2RGB)
                 video_placeholder.image(rgb, channels="RGB", width="stretch")
 
@@ -243,6 +251,8 @@ else:
             session_result = pipeline.compute_session_result()
             st.session_state["session_result"] = session_result
             st.session_state["runtime_config"] = cfg
+        if processed_frames == 0:
+            st.warning("No readable video frames were found in this file. Please try another MP4/AVI/MOV clip.")
 
     # --- Post-Session Analytics & Explanations ---
     session_result = st.session_state.get("session_result")
